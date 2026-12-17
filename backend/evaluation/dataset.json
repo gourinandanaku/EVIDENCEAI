@@ -1,0 +1,58 @@
+[
+  {
+    "id": "eval_01",
+    "claim": "NASA's James Webb Space Telescope detected carbon-bearing molecules including methane and carbon dioxide in the atmosphere of exoplanet K2-18 b.",
+    "ground_truth_label": "Supported",
+    "domain": "astronomy",
+    "rationale": "Directly announced by NASA and corroborated by peer-reviewed astrophysical observations in 2023."
+  },
+  {
+    "id": "eval_02",
+    "claim": "The Apollo 11 mission successfully landed human astronauts on the Moon in July 1969.",
+    "ground_truth_label": "Supported",
+    "domain": "space_history",
+    "rationale": "Overwhelming historical, telemetry, photographic, and rock sample physical evidence confirms the lunar landing."
+  },
+  {
+    "id": "eval_03",
+    "claim": "Childhood MMR vaccines cause autism.",
+    "ground_truth_label": "Contradicted",
+    "domain": "health",
+    "rationale": "Extensively disproven by dozens of global epidemiological studies; original Wakefield study retracted by The Lancet."
+  },
+  {
+    "id": "eval_04",
+    "claim": "5G wireless cellular networks cause COVID-19 or viral respiratory illnesses.",
+    "ground_truth_label": "Contradicted",
+    "domain": "technology_health",
+    "rationale": "Biological impossibility; viruses cannot travel via radio waves; debunked by WHO and public health consensus."
+  },
+  {
+    "id": "eval_05",
+    "claim": "Moderate daily consumption of red wine provides net preventative cardiovascular health benefits.",
+    "ground_truth_label": "Mixed Evidence",
+    "domain": "nutrition",
+    "rationale": "Cardioprotective antioxidant hypotheses conflict with newer oncology and liver toxicity epidemiology demonstrating risks even at low alcohol intakes."
+  },
+  {
+    "id": "eval_06",
+    "claim": "A 4-day working week uniformly boosts commercial business productivity without reduction in pay.",
+    "ground_truth_label": "Mixed Evidence",
+    "domain": "economics",
+    "rationale": "Some trials report higher worker satisfaction and maintained output, but high variance across manufacturing, shift-work, and healthcare sectors."
+  },
+  {
+    "id": "eval_07",
+    "claim": "Extraterrestrial artifacts are stored in subterranean vaults beneath Antarctica.",
+    "ground_truth_label": "Insufficient Evidence",
+    "domain": "speculative",
+    "rationale": "No verifiable scientific papers, geological documentation, or photographic evidence exists."
+  },
+  {
+    "id": "eval_08",
+    "claim": "A secret time-travel device was invented by Nikola Tesla in 1895.",
+    "ground_truth_label": "Insufficient Evidence",
+    "domain": "history_speculation",
+    "rationale": "Lacks any verifiable contemporaneous patent filings, physical prototypes, or peer documentation."
+  }
+]
