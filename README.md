@@ -1,324 +1,243 @@
-# Evidence AI — AI-Powered News Verification and Evidence Analysis System
+# Evidence AI – AI-Powered News Verification and Evidence Analysis System
 
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![React 18](https://img.shields.io/badge/React-18-61dafb.svg)](https://reactjs.org/)
-[![Vite](https://img.shields.io/badge/Vite-5-646cff.svg)](https://vitejs.dev/)
-[![Anthropic Claude](https://img.shields.io/badge/AI-Anthropic%20Claude-8a2be2.svg)](https://anthropic.com/)
-[![Tavily Search](https://img.shields.io/badge/Search-Tavily%20API-green.svg)](https://tavily.com/)
-[![ReportLab](https://img.shields.io/badge/PDF-ReportLab-orange.svg)](https://www.reportlab.com/)
+An AI-powered application that analyzes news articles, URLs, pasted text, and individual claims by retrieving relevant web sources and evaluating supporting and contradicting evidence.
 
-**Evidence AI** is a production-minded news verification and factual evidence analysis platform designed as a final-year B.Tech Computer Science capstone project. Unlike simplistic LLM wrappers that treat AI answers as unquestionable proof, Evidence AI isolates verifiable claims from news content, retrieves authentic web evidence from independent search indices, cross-examines supporting vs. refuting evidence, enforces **strict citation integrity** (zero hallucinated source links), and generates publication-quality PDF dossiers.
+## Overview
 
----
+Evidence AI aims to make information verification easier by combining Large Language Models (LLMs) with web search technology.
 
-## Table of Contents
-1. [Problem Statement](#problem-statement)
-2. [Project Objectives](#project-objectives)
-3. [Key Novelties & Technical Safeguards](#key-novelties--technical-safeguards)
-4. [Architecture & Workflow](#architecture--workflow)
-5. [Database Schema](#database-schema)
-6. [Technology Stack](#technology-stack)
-7. [API Endpoints](#api-endpoints)
-8. [Setup & Installation (Windows PowerShell)](#setup--installation-windows-powershell)
-9. [Configuration & Environment Variables](#configuration--environment-variables)
-10. [Running the Application](#running-the-application)
-11. [Evaluation Benchmark](#evaluation-benchmark)
-12. [Automated Testing](#automated-testing)
-13. [Project Demonstration Guide](#project-demonstration-guide)
-14. [Limitations & Future Enhancements](#limitations--future-enhancements)
+The system extracts verifiable claims from submitted content, retrieves relevant evidence using Tavily, and uses Groq-powered AI analysis to assess the available information.
 
----
+Each claim receives one of four assessment labels:
 
-## Problem Statement
-The proliferation of digital misinformation, deepfakes, and clickbait headlines presents a significant challenge to democratic institutions, public health, and societal cohesion. Standard language models (LLMs) frequently generate "hallucinations"—confidently asserting fabricated facts or non-existent URLs and citations. 
+- **Supported** – Retrieved evidence supports the claim.
+- **Contradicted** – Retrieved evidence challenges the claim.
+- **Mixed Evidence** – Available sources provide conflicting information.
+- **Insufficient Evidence** – Not enough relevant evidence is available.
 
-**Evidence AI solves this fundamental flaw by requiring that every factual assessment be grounded strictly in retrieved, verifiable evidence records with genuine URLs, published dates, and domain provenance.**
+These assessments are AI-generated and should be independently reviewed.
 
----
+## Key Features
 
-## Project Objectives
-1. **Verifiable Claim Extraction**: Automatically isolate specific, independently testable factual assertions from unstructured article text while discarding mere opinions or rhetoric.
-2. **Balanced Dual-Angle Web Retrieval**: Execute dual-angle queries via Tavily (affirmative + counter-evidence queries) to prevent confirmation bias.
-3. **Four-Class Factual Classification**: Categorize each claim into one of four mutually exclusive, standardized assessment categories:
-   - `Supported`
-   - `Contradicted`
-   - `Mixed Evidence`
-   - `Insufficient Evidence`
-4. **Citation Audit & Zero-Hallucination Enforcement**: Enforce a backend audit ensuring that every source cited by Claude maps 1:1 to an actual retrieved passage.
-5. **Downloadable PDF Dossiers**: Programmatically compile publication-grade verification reports with metadata, findings, source links, and academic disclaimers.
-6. **Dual-Mode Persistence**: Provide native support for MongoDB Atlas with an automatic, zero-configuration local SQLite fallback.
-
----
-
-## Key Novelties & Technical Safeguards
-
-- **SSRF (Server-Side Request Forgery) Defense**: Prevents malicious users from submitting URLs pointing to `localhost`, loopback addresses (`127.0.0.1`, `::1`), RFC 1918 private subnets (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), or cloud metadata endpoints (`169.254.169.254`). Validates every redirect hop dynamically.
-- **Prompt Injection Isolation**: Retrieved web content is enclosed within strict `<evidence_passage>` XML tags with explicit system instructions prohibiting the model from treating external web content as executable directives.
-- **Certainty Downgrade Protection**: If Claude assigns a "Supported" or "Contradicted" verdict but the cited sources fail citation verification, Evidence AI automatically downgrades the claim to "Insufficient Evidence" and logs a clear caveat.
-- **Cost & API Optimization**: Multi-claim batched analysis in a single Claude request, Tavily result caching, stable SHA-256 query hashing, rate-limit backoff with jitter, and token-based cost tracking.
-
----
-
-## Architecture & Workflow
-
-```mermaid
-graph TD
-    User([User: Claim, URL, or Text]) --> Frontend[React + Vite Frontend Dashboard]
-    Frontend -->|POST /api/analyze| Backend[Flask REST API Server]
-    
-    Backend --> SSRF{Input Type?}
-    SSRF -->|URL| ArticleService[ArticleService: SSRF Validation + Trafilatura]
-    SSRF -->|Claim/Text| Verifier[VerificationService Pipeline]
-    ArticleService --> Verifier
-    
-    Verifier --> ClaimExtract[ClaudeService: Claim Extraction]
-    ClaimExtract --> SearchService[SearchService: Tavily Web Search]
-    
-    SearchService --> CacheCheck{Cache Hit?}
-    CacheCheck -->|Yes| CachedRes[Return Cached Passages]
-    CacheCheck -->|No| TavilyAPI[Tavily Search API Dual Queries]
-    TavilyAPI --> SearchCache[(MongoDB / SQLite Cache)]
-    
-    CachedRes --> EvidenceRegistry[Assemble Evidence Registry]
-    SearchCache --> EvidenceRegistry
-    
-    EvidenceRegistry --> ClaudeEval[ClaudeService: Multi-Claim Batched Verification]
-    ClaudeEval --> CitationService[CitationService: Citation Validation & Audit]
-    
-    CitationService --> Persistence[(MongoDB Atlas / SQLite Database)]
-    Persistence --> Response[Structured JSON Response]
-    Response --> Frontend
-    
-    Frontend --> PDFAction[Download PDF Report]
-    PDFAction -->|GET /api/analyses/:id/report| ReportService[ReportLab PDF Engine]
-    ReportService --> PDFFile[Downloadable PDF Dossier]
-```
-
----
-
-## Database Schema
-
-Evidence AI supports **MongoDB Atlas** with an automatic fallback to embedded **SQLite** (`evidence_ai.db`).
-
-### Collections / Tables
-1. **`analyses`**
-   - `_id` / `id` (String): Unique 24-hex identifier
-   - `input_type` (String): `"claim"`, `"url"`, or `"text"`
-   - `original_input` (String): Raw user input
-   - `article_title` (String): Parsed or user-provided headline
-   - `article_url` (String): Validated source URL (if applicable)
-   - `status` (String): `"completed"` or `"failed"`
-   - `created_at` (ISO8601 Timestamp)
-   - `completed_at` (ISO8601 Timestamp)
-   - `summary` (String): Executive summary of findings
-   - `model_used` (String): Active Claude model
-   - `total_tokens` (Integer): Total prompt and completion tokens
-   - `estimated_cost_usd` (Float): Computed cost in USD
-
-2. **`claims`**
-   - `_id` / `id` (String)
-   - `analysis_id` (String): Foreign reference to parent analysis
-   - `claim_text` (String): Standalone factual assertion
-   - `claim_type` (String): `"factual"`, `"statistical"`, `"event"`, etc.
-   - `assessment` (String): `"Supported"`, `"Contradicted"`, `"Mixed Evidence"`, `"Insufficient Evidence"`
-   - `explanation` (String): Synthesis justifying the classification
-   - `supporting_source_ids` (Array of Strings): Validated IDs (e.g. `["s1", "s2"]`)
-   - `contradicting_source_ids` (Array of Strings)
-   - `limitations` (Array of Strings)
-   - `uncertainty_notes` (String)
-
-3. **`evidence`**
-   - `_id` / `id` (String)
-   - `analysis_id` (String)
-   - `claim_id` (String)
-   - `source_url` (String): Verifiable public web URL
-   - `source_domain` (String): Extracted domain
-   - `source_title` (String): Page title
-   - `excerpt` (String): Extracted verbatim passage
-   - `published_at` (String): Extracted publication date
-   - `retrieved_at` (ISO8601 Timestamp)
-   - `relation` (String): `"supporting"`, `"contradicting"`, or `"unverified"`
-
-4. **`search_cache`**
-   - `cache_key` (String, Primary Key): SHA-256 hash of query & parameters
-   - `data_json` / `data` (Object): Cached search results or analysis ID
-   - `created_at` (ISO8601 Timestamp)
-   - `expires_at` (ISO8601 Timestamp)
-
----
+- **Multiple Input Options:** Submit individual claims, article URLs, or pasted text.
+- **Automated Claim Extraction:** Identify verifiable claims from submitted articles.
+- **AI-Powered Evidence Analysis:** Use Groq with GPT-OSS 120B to analyze claims against retrieved evidence.
+- **Live Web Search:** Retrieve relevant sources through the Tavily API.
+- **Balanced Evidence Retrieval:** Search using multiple perspectives to identify supporting and contradicting information.
+- **Citation Validation:** Validate references against the retrieved source registry.
+- **Analysis History:** Store and retrieve previous verification results.
+- **PDF Report Generation:** Generate downloadable verification reports.
+- **Search Caching:** Reduce repeated search requests.
+- **URL Security Checks:** Include URL validation and SSRF protection.
+- **Database Support:** MongoDB with SQLite fallback.
+- **Demo Mode:** Provide clearly labelled synthetic results when live search or AI services are unavailable.
 
 ## Technology Stack
 
-- **Frontend**: React 18, Vite 5, Plain CSS (Investigative & Academic Theme), Semantic HTML5.
-- **Backend**: Python 3.10+, Flask, Flask-CORS, python-dotenv.
-- **AI Engine**: Anthropic Claude API (Official `anthropic` Python SDK; configurable via `CLAUDE_MODEL`).
-- **Search Engine**: Tavily Search API (Official `tavily-python` SDK).
-- **Web Extraction**: Trafilatura, Requests.
-- **Database**: PyMongo (MongoDB Atlas) + Embedded SQLite fallback.
-- **PDF Generation**: ReportLab.
-- **Testing & Benchmark**: Pytest, Custom evaluation script.
+| Component | Technologies |
+|---|---|
+| Frontend | React, Vite |
+| Backend | Python, Flask |
+| AI Model | Groq API – GPT-OSS 120B |
+| Web Search | Tavily API |
+| Database | MongoDB, SQLite |
+| PDF Generation | ReportLab |
+| Article Extraction | Trafilatura |
+| HTTP Requests | Requests |
 
----
+## System Architecture
 
-## API Endpoints
+```text
+             User
+               |
+               v
+       React Frontend
+               |
+               v
+        Flask Backend
+               |
+       +-------+--------+
+       |                |
+       v                v
+  Claim Extraction   Tavily API
+       |             Web Search
+       |                |
+       +-------+--------+
+               |
+               v
+        Evidence Collection
+               |
+               v
+         Groq API
+        GPT-OSS 120B
+               |
+               v
+       Evidence Analysis
+               |
+               v
+      Citation Validation
+               |
+        +------+------+
+        |             |
+        v             v
+     Database      PDF Report
+        |
+        v
+   Analysis History
+```
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/api/health` | Service health, active Claude model, DB status, and limits |
-| `POST` | `/api/analyze` | Initiates verification (`input_type`: `claim` \| `url` \| `text`) |
-| `GET` | `/api/analyses` | Retrieves paginated history of past verifications |
-| `GET` | `/api/analyses/<id>` | Retrieves single analysis dossier with verified claims and evidence |
-| `DELETE` | `/api/analyses/<id>` | Deletes an analysis record and associated claims |
-| `GET` | `/api/analyses/<id>/report`| Generates and streams downloadable ReportLab PDF dossier |
+## Project Structure
 
----
+```text
+EVIDENCEAI/
+|
+|-- backend/
+|   |-- app.py
+|   |-- config.py
+|   |-- services/
+|   |-- database/
+|   |-- requirements.txt
+|   |-- .env.example
+|
+|-- frontend/
+|   |-- src/
+|   |-- public/
+|   |-- package.json
+|
+|-- .gitignore
+|-- README.md
+```
 
-## Setup & Installation (Windows PowerShell)
+## Installation and Setup
 
 ### Prerequisites
-- Python 3.10 or newer (tested on Python 3.13)
-- Node.js v18+ and npm (tested on Node v22, npm 11)
 
-### 1. Backend Setup
-Open Windows PowerShell:
-```powershell
-cd c:\Users\gouri\OneDrive\Desktop\EVIDENCEAI\backend
+- Python 3.10 or later
+- Node.js and npm
+- MongoDB Atlas account (optional if using SQLite fallback)
+- Groq API key
+- Tavily API key
 
-# (Optional) Create virtual environment:
-# python -m venv venv
-# .\venv\Scripts\Activate.ps1
+### 1. Clone the Repository
 
-# Install Python requirements
+```bash
+git clone YOUR_GITHUB_REPOSITORY_URL
+cd EVIDENCEAI
+```
+
+### 2. Backend Setup
+
+Navigate to the backend directory:
+
+```bash
+cd backend
+```
+
+Create a virtual environment:
+
+```bash
+python -m venv venv
+```
+
+Activate it on Windows:
+
+```bash
+venv\Scripts\activate
+```
+
+Install dependencies:
+
+```bash
 pip install -r requirements.txt
 ```
 
-### 2. Frontend Setup
-In another terminal:
-```powershell
-cd c:\Users\gouri\OneDrive\Desktop\EVIDENCEAI\frontend
+### 3. Configure Environment Variables
 
-# Install npm packages
+Create a `.env` file inside the backend directory using `.env.example` as a reference.
+
+Configure the following variables:
+
+```env
+GROQ_API_KEY=your_groq_api_key
+GROQ_MODEL=openai/gpt-oss-120b
+
+TAVILY_API_KEY=your_tavily_api_key
+
+MONGODB_URI=your_mongodb_connection_string
+DATABASE_NAME=evidence_ai
+```
+
+Never commit your actual `.env` file or API credentials to GitHub.
+
+### 4. Run the Backend
+
+From the backend directory:
+
+```bash
+python app.py
+```
+
+The Flask server runs at:
+
+```text
+http://127.0.0.1:5000
+```
+
+### 5. Frontend Setup
+
+Open a new terminal and navigate to the frontend directory:
+
+```bash
+cd frontend
+```
+
+Install dependencies:
+
+```bash
 npm install
 ```
 
----
+Start the development server:
 
-## Configuration & Environment Variables
-
-Create or edit `backend/.env`:
-```env
-# Server
-PORT=5000
-FLASK_DEBUG=True
-FLASK_SECRET_KEY=development-secret-key-evidence-ai
-
-# Anthropic Claude API (Add your key to test live Claude calls)
-ANTHROPIC_API_KEY=
-CLAUDE_MODEL=claude-3-5-sonnet-20241022
-
-# Tavily Search API (Add your key to test live web search)
-TAVILY_API_KEY=
-
-# MongoDB Connection String (Leave empty to use automatic SQLite fallback)
-MONGODB_URI=
-DATABASE_NAME=evidence_ai
-
-# Limits & Controls
-MAX_CLAIMS_PER_ARTICLE=5
-MAX_SEARCH_RESULTS_PER_CLAIM=4
-MAX_OUTPUT_TOKENS=2048
-CACHE_TTL_HOURS=24
-```
-
-> [!NOTE]
-> If `ANTHROPIC_API_KEY` or `TAVILY_API_KEY` are left blank, Evidence AI operates seamlessly in **Mock/Dev Mode**, enabling full UI inspection, unit testing, and workflow validation without requiring API credentials.
-
----
-
-## Running the Application
-
-### 1. Start the Flask Backend
-```powershell
-cd c:\Users\gouri\OneDrive\Desktop\EVIDENCEAI\backend
-python app.py
-```
-*Backend will start on `http://localhost:5000`.*
-
-### 2. Start the Vite React Frontend
-```powershell
-cd c:\Users\gouri\OneDrive\Desktop\EVIDENCEAI\frontend
+```bash
 npm run dev
 ```
-*Frontend will start on `http://localhost:5173`.*
 
-Open your browser and navigate to `http://localhost:5173`.
+Open the local URL displayed by Vite in your browser.
 
----
+## How It Works
 
-## Evaluation Benchmark
+1. The user submits a claim, article URL, or text.
+2. The backend extracts verifiable claims when necessary.
+3. Tavily retrieves relevant web search results from multiple perspectives.
+4. Groq processes the claims and retrieved evidence.
+5. The system generates an assessment and associated source references.
+6. Citation references are checked against the retrieved source registry.
+7. Results are stored for future access.
+8. Users can generate PDF reports of their analysis.
 
-Evidence AI includes a dedicated evaluation benchmark to measure fact-checking performance against a curated, multi-domain ground-truth dataset (`backend/evaluation/dataset.json`).
+## Important Notes
 
-Run the evaluation script:
-```powershell
-cd c:\Users\gouri\OneDrive\Desktop\EVIDENCEAI\backend
-python evaluation/evaluate.py --limit 8
-```
+- AI-generated assessments are not guaranteed to be factually correct.
+- Citation validation confirms that references exist in the retrieved source registry; it does not independently prove that a source supports a claim.
+- Source accessibility does not guarantee source credibility.
+- Demo-mode results are synthetic or curated demonstration data and must not be interpreted as live verification.
+- API availability and usage limits depend on the respective service providers.
 
-### Metrics Measured:
-- **Four-Class Accuracy**: Percentage of correct classifications across `Supported`, `Contradicted`, `Mixed Evidence`, and `Insufficient Evidence`.
-- **Per-Class Precision, Recall, and F1-Score**.
-- **Macro F1-Score**.
-- **Citation Precision**: Proportion of citations that reference genuine, verified source passages.
-- **Evidence Coverage**: Percentage of claims backed by retrieved external passages.
-- **Latency & API Cost**: Processing duration and estimated Anthropic token expenditure.
-- **Confusion Matrix**: Full breakdown of actual vs. predicted classifications.
+## Future Enhancements
 
----
+- Improve evidence ranking and source credibility evaluation.
+- Enhance detection of misleading and context-dependent claims.
+- Add more comprehensive evidence comparison.
+- Improve report visualization and user experience.
+- Expand multilingual claim analysis.
 
-## Automated Testing
+## Author
 
-Run the comprehensive pytest suite:
-```powershell
-cd c:\Users\gouri\OneDrive\Desktop\EVIDENCEAI\backend
-python -m pytest tests/ -v
-```
+**Gouri Nandana K U**
 
-### Included Test Modules:
-- `test_security_ssrf.py`: Tests private IP range blocking, loopback rejection, cloud metadata protection, and protocol filtering.
-- `test_citations.py`: Tests source linking, hallucinated citation filtering, and certainty downgrades.
-- `test_search_cache.py`: Tests query normalization, SHA-256 cache keys, and cache hit/miss behavior.
-- `test_verification.py`: End-to-end pipeline execution for single claims.
-- `test_report.py`: Tests ReportLab PDF compilation and valid binary stream generation.
-- `test_api.py`: Tests all REST API endpoints (`/api/health`, `/api/analyze`, `/api/analyses`, `/api/analyses/:id`, delete, and PDF report stream).
+B.Tech Student | Aspiring Software Developer
 
 ---
 
-## Project Demonstration Guide
-
-1. **Verify a Single Claim**:
-   - Select the **Verify a Claim** tab.
-   - Click one of the example pills (e.g. *"Exoplanet K2-18 b"*).
-   - Click **Analyze Evidence**.
-   - Watch the multi-stage progress indicator: parsing claims $\rightarrow$ retrieving evidence $\rightarrow$ cross-examining $\rightarrow$ validating citations.
-   - Inspect the resulting assessment badge (`Supported`), explanation, and verified supporting source cards with clickable links.
-
-2. **Test Citation Integrity**:
-   - Observe the `Citation Precision` indicator in the summary dossier header.
-   - Check the `[s1]`, `[s2]` badges linking directly to retrieved passages.
-
-3. **Download PDF Report**:
-   - Click **Download PDF Report**.
-   - Open the generated PDF to review the executive summary, claim cards, clickable references, and academic methodology disclaimer.
-
-4. **Review History**:
-   - Click the **History** button in the navigation bar.
-   - Open or delete past analyses stored in the database.
-
----
-
-## Limitations & Future Enhancements
-
-- **Dynamic Web Index Freshness**: The quality of verification depends on the index coverage of the underlying search provider.
-- **Paywalled News**: Articles behind subscription paywalls may yield limited excerpt text.
-- **Future Work**: Integration of multimodal verification (fact-checking image claims via vision models) and claim timeline graphs for unfolding breaking news events.
+*Evidence AI – Making information verification more accessible through AI and evidence-based analysis.*
